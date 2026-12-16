@@ -1,0 +1,775 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>:root{color-scheme:light dark;padding-top:var(--safe-area-inset-top,env(safe-area-inset-top,0px));padding-bottom:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px))}body{margin:0}</style>
+<title>Recordatorio de remedios</title>
+<meta name="claude:search" content="Aplicación para llevar el horario de los remedios. Se escribe el nombre, la hora de la última toma y cada cuántas horas se toma; calcula la próxima toma, hace sonar una alarma cuando llega la hora y la reprograma al registrar la toma. Permite definir un horario de silencio para dormir. Cada remedio es una tarjeta con un anillo que se llena hasta la próxima dosis. También se conoce como pastillero, recordatorio de medicamentos o alarma de pastillas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=Hanken+Grotesk:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Diseño: una sola columna angosta, como una etiqueta de farmacia. Arriba la fecha, la hora y el estado del sonido; una tarjeta por remedio con un anillo que se llena hasta la próxima toma; el formulario ocupa el centro cuando no hay remedios y se pliega cuando ya hay. */
+:root{
+  --font-display:"Bricolage Grotesque","Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-body:"Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --bg:#EDF2F3; --surface:#FFFFFF; --ink:#10252B; --muted:#53696F; --line:#D3DFE2; --track:#DAE5E8;
+  --accent:#1B5FD6; --accent-ink:#FFFFFF;
+  --ok:#17664B; --ok-bg:#DDF1E8;
+  --soon:#8A5200; --soon-bg:#FBEBCB;
+  --due:#B62E1A; --due-bg:#FDE3DD;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E1A1E; --surface:#16262B; --ink:#E6F0F2; --muted:#9FB4BA; --line:#2A424A; --track:#27404A;
+    --accent:#6C9BFF; --accent-ink:#0B1B33;
+    --ok:#7FDDB8; --ok-bg:#153329;
+    --soon:#F0BC67; --soon-bg:#3A2D12;
+    --due:#FF8C76; --due-bg:#43221C;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E1A1E; --surface:#16262B; --ink:#E6F0F2; --muted:#9FB4BA; --line:#2A424A; --track:#27404A;
+  --accent:#6C9BFF; --accent-ink:#0B1B33;
+  --ok:#7FDDB8; --ok-bg:#153329;
+  --soon:#F0BC67; --soon-bg:#3A2D12;
+  --due:#FF8C76; --due-bg:#43221C;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  background:var(--bg); color:var(--ink);
+  font:400 16px/1.45 var(--font-body);
+  padding-block:20px 56px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+.wrap{max-width:560px;margin-inline:auto;display:grid;gap:16px}
+.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+h1,h2,h3,h4,p,dl,dd,ul{margin:0}
+ul{padding:0;list-style:none}
+
+/* Cabecera */
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.kicker{font-size:13px;color:var(--muted);letter-spacing:.02em}
+.kicker .mono{color:var(--ink)}
+h1{font:700 34px/1.05 var(--font-display);letter-spacing:-.02em;text-wrap:balance}
+.chip{
+  min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);
+  background:var(--surface);color:var(--ink);font:600 14px var(--font-body);cursor:pointer;
+}
+.chip[aria-pressed="true"]{background:var(--ok-bg);color:var(--ok);border-color:var(--ok)}
+
+/* Botones y campos */
+.btn{
+  min-height:46px;padding:0 18px;border-radius:10px;border:1px solid transparent;
+  font:600 15px var(--font-body);cursor:pointer;text-align:center;
+}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn.danger{background:transparent;color:var(--due);border-color:var(--due)}
+.btn:disabled{opacity:.55;cursor:default}
+.btn:focus-visible,.chip:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:6px}
+.opt{font-weight:400}
+input[type="text"],input[type="number"],input[type="time"]{
+  width:100%;min-height:46px;padding:0 12px;border-radius:10px;border:1px solid var(--line);
+  background:var(--bg);color:var(--ink);font:400 16px var(--font-body);
+}
+input[type="time"],input[type="number"]{font-family:var(--font-mono)}
+.field{min-width:0}
+
+/* Aviso de alarma */
+.alert{
+  background:var(--due-bg);border:1px solid var(--due);border-radius:14px;padding:14px 16px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+}
+.alert>div{min-width:0;flex:1 1 200px}
+.alert strong{display:block;font:700 19px/1.2 var(--font-display);overflow-wrap:anywhere}
+.alert p{font-size:14px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
+
+.hint{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  font-size:14px;color:var(--muted);border:1px dashed var(--line);border-radius:12px;padding:12px 14px;
+}
+.hint span{flex:1 1 220px;min-width:0}
+
+/* Tarjetas */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}
+.list{display:grid;gap:14px}
+.med-head{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:12px;align-items:center}
+.ring{position:relative;width:64px;height:64px}
+.ring svg{display:block;transform-origin:center}
+.ring-track{fill:none;stroke:var(--track);stroke-width:5}
+.ring-bar{fill:none;stroke:var(--ok);stroke-width:5;stroke-linecap:round;transition:stroke-dashoffset .6s ease,stroke .3s}
+.ring-t{position:absolute;inset:0;display:grid;place-items:center;font:500 14px var(--font-mono);font-variant-numeric:tabular-nums}
+.med-name{font:700 20px/1.15 var(--font-display);overflow-wrap:anywhere}
+.med-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:14px;color:var(--muted);margin-top:4px}
+.med-meta .every{font-family:var(--font-mono)}
+.pill{font:600 12px var(--font-body);letter-spacing:.02em;padding:5px 10px;border-radius:999px;white-space:nowrap}
+.times{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.times dt{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.times dd{font:500 17px var(--font-mono);font-variant-numeric:tabular-nums;margin-top:2px}
+.remaining{margin-top:12px;font-size:14px;color:var(--muted)}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.actions .btn{flex:1 1 150px}
+
+.med[data-state="ok"] .pill{background:var(--ok-bg);color:var(--ok)}
+.med[data-state="soon"] .pill,.med[data-state="snoozed"] .pill{background:var(--soon-bg);color:var(--soon)}
+.med[data-state="soon"] .ring-bar,.med[data-state="snoozed"] .ring-bar{stroke:var(--soon)}
+.med[data-state="due"] .pill{background:var(--due-bg);color:var(--due)}
+.med[data-state="due"] .ring-bar{stroke:var(--due)}
+.med[data-state="due"]{border-color:var(--due)}
+.med[data-state="due"] .remaining{color:var(--due);font-weight:600}
+.med[data-state="due"] .ring svg{animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+
+details.more{margin-top:12px;border-top:1px solid var(--line)}
+details.more summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-size:14px;font-weight:600;color:var(--muted)}
+.more-body{display:grid;gap:14px;padding-bottom:2px}
+.more-body h4{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.hist{display:grid;gap:4px;font:400 14px var(--font-mono)}
+.hist li{font-variant-numeric:tabular-nums}
+.fix2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.more-body .actions{margin-top:0}
+
+/* Estado vacío y formulario */
+.empty{display:grid;justify-items:center;gap:10px;text-align:center;padding:12px 8px 4px}
+.empty svg{width:132px;height:auto;display:block}
+.bl-base{fill:var(--surface);stroke:var(--line);stroke-width:1.5}
+.bl-open{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+.bl-pill{fill:var(--accent);stroke:none}
+.empty h2{font:700 22px/1.15 var(--font-display);text-wrap:balance}
+.empty p{color:var(--muted);max-width:36ch}
+.form{display:grid;gap:14px}
+.form h2{font:700 20px/1.15 var(--font-display)}
+.row2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips .chip{min-height:36px;padding:0 12px;font-family:var(--font-mono);font-weight:500}
+.help{font-size:13px;color:var(--muted)}
+.err{font-size:14px;color:var(--due);font-weight:600}
+.foot{font-size:13px;color:var(--muted)}
+.switch{display:flex;align-items:center;gap:12px;min-height:44px;margin:0;font-size:16px;font-weight:500;color:var(--ink);cursor:pointer}
+.switch input{width:22px;height:22px;flex:none;accent-color:var(--accent)}
+
+.toast{
+  position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;pointer-events:none;
+  padding-top:12px;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+#toastMsg{background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:10px;font-size:15px;max-width:520px;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+#toast[data-kind="err"] #toastMsg{background:var(--due);color:var(--surface)}
+
+@media (prefers-reduced-motion:reduce){
+  .med[data-state="due"] .ring svg{animation:none}
+  .ring-bar{transition:none}
+}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <p class="kicker"><span id="dateTxt">&nbsp;</span> · <span id="clock" class="mono">--:--:--</span></p>
+      <h1>Mis remedios</h1>
+    </div>
+    <button type="button" id="soundBtn" class="chip" aria-pressed="false">Sonido apagado</button>
+  </header>
+
+  <section id="alert" class="alert" role="alert" hidden>
+    <div>
+      <strong id="alertTitle"></strong>
+      <p id="alertSub"></p>
+    </div>
+    <button type="button" id="alertBtn" class="btn primary">Silenciar</button>
+  </section>
+
+  <div id="hint" class="hint" hidden>
+    <span>El sonido está apagado. Actívalo para que la alarma suene. Funciona mientras esta pantalla esté abierta.</span>
+    <button type="button" id="hintBtn" class="btn ghost">Activar sonido</button>
+  </div>
+
+  <p id="quietNote" class="help" hidden></p>
+
+  <section id="list" class="list" aria-label="Tus remedios"></section>
+
+  <section id="empty" class="card empty">
+    <svg viewBox="0 0 132 80" role="img" aria-label="Blíster de pastillas con algunas ya tomadas">
+      <rect class="bl-base" x="2" y="2" width="128" height="76" rx="12"/>
+      <circle class="bl-open" cx="24" cy="26" r="12"/><circle class="bl-open" cx="52" cy="26" r="12"/>
+      <circle class="bl-pill" cx="80" cy="26" r="12"/><circle class="bl-pill" cx="108" cy="26" r="12"/>
+      <circle class="bl-open" cx="24" cy="54" r="12"/><circle class="bl-pill" cx="52" cy="54" r="12"/>
+      <circle class="bl-pill" cx="80" cy="54" r="12"/><circle class="bl-pill" cx="108" cy="54" r="12"/>
+    </svg>
+    <h2>Aquí aparecerán tus remedios</h2>
+    <p>Cada uno con la hora de su próxima toma. Agrega el primero abajo.</p>
+  </section>
+
+  <p id="loadNote" class="help" hidden></p>
+
+  <button type="button" id="addToggle" class="btn ghost" hidden>Agregar remedio</button>
+
+  <form id="medForm" class="card form" novalidate>
+    <h2>Nuevo remedio</h2>
+    <div class="field">
+      <label for="fName">Nombre del remedio</label>
+      <input id="fName" type="text" autocomplete="off" maxlength="60" placeholder="Ej. Paracetamol">
+    </div>
+    <div class="field">
+      <label for="fDose">Dosis <span class="opt">(opcional)</span></label>
+      <input id="fDose" type="text" autocomplete="off" maxlength="60" placeholder="Ej. 500 mg, 1 comprimido">
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label for="fEvery">Cada cuántas horas</label>
+        <input id="fEvery" type="number" inputmode="decimal" min="0.5" max="168" step="0.5" value="8">
+      </div>
+      <div class="field">
+        <label for="fTime">Hora de la última toma</label>
+        <input id="fTime" type="time">
+      </div>
+    </div>
+    <div class="chips" role="group" aria-label="Intervalos frecuentes">
+      <button type="button" class="chip" data-h="4">4 h</button>
+      <button type="button" class="chip" data-h="6">6 h</button>
+      <button type="button" class="chip" data-h="8">8 h</button>
+      <button type="button" class="chip" data-h="12">12 h</button>
+      <button type="button" class="chip" data-h="24">24 h</button>
+    </div>
+    <p class="help">Si lo acabas de tomar, deja la hora actual. La próxima toma se calcula desde esa hora.</p>
+    <p id="formErr" class="err" role="alert" hidden></p>
+    <button type="submit" class="btn primary">Guardar y programar alarma</button>
+  </form>
+
+  <section id="quietCard" class="card form" aria-labelledby="quietTitle">
+    <h2 id="quietTitle">Horario de silencio</h2>
+    <label class="switch" for="qOn"><input id="qOn" type="checkbox"><span>No sonar entre estas horas</span></label>
+    <div class="row2">
+      <div class="field">
+        <label for="qFrom">Desde</label>
+        <input id="qFrom" type="time" value="23:00">
+      </div>
+      <div class="field">
+        <label for="qTo">Hasta</label>
+        <input id="qTo" type="time" value="07:00">
+      </div>
+    </div>
+    <p class="help">En ese horario la alarma no suena ni vibra, pero el aviso se ve en pantalla. Si un remedio sigue sin tomarse cuando termina el silencio, empieza a sonar.</p>
+  </section>
+
+  <p id="storeNote" class="foot"></p>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" data-kind="" hidden><span id="toastMsg"></span></div>
+
+<script src="native.js"></script>
+<script>
+(function(){
+'use strict';
+var $=function(s){return document.querySelector(s)};
+var pad=function(n){return String(n).padStart(2,'0')};
+var HOUR=3600e3, MIN=60e3, SNOOZE_MS=10*MIN, RING_C=2*Math.PI*27;
+
+/* ---------- Referencias ---------- */
+var listEl=$('#list'), emptyEl=$('#empty'), formEl=$('#medForm'), addToggle=$('#addToggle');
+var fName=$('#fName'), fDose=$('#fDose'), fEvery=$('#fEvery'), fTime=$('#fTime'), formErr=$('#formErr');
+var soundBtn=$('#soundBtn'), hintEl=$('#hint'), hintBtn=$('#hintBtn');
+var alertEl=$('#alert'), alertTitle=$('#alertTitle'), alertSub=$('#alertSub'), alertBtn=$('#alertBtn');
+var clockEl=$('#clock'), dateEl=$('#dateTxt'), loadNote=$('#loadNote'), storeNote=$('#storeNote');
+var qOn=$('#qOn'), qFrom=$('#qFrom'), qTo=$('#qTo'), quietNote=$('#quietNote');
+
+/* ---------- Utilidades de texto y hora ---------- */
+function setText(node,t){ if(node.textContent!==t) node.textContent=t; }
+function hm(d){ return pad(d.getHours())+':'+pad(d.getMinutes()); }
+function dayLabel(ts){
+  var d=new Date(ts), n=new Date();
+  var a=new Date(d.getFullYear(),d.getMonth(),d.getDate()), b=new Date(n.getFullYear(),n.getMonth(),n.getDate());
+  var diff=Math.round((a-b)/864e5);
+  if(diff===0) return 'hoy';
+  if(diff===1) return 'mañana';
+  if(diff===-1) return 'ayer';
+  return d.toLocaleDateString('es-CL',{weekday:'short',day:'numeric'}).replace('.','');
+}
+function fmtDT(ts){ return dayLabel(ts)+' '+hm(new Date(ts)); }
+function fmtH(h){ return String(h).replace('.',',')+' h'; }
+function fmtHM(mins){ return Math.floor(mins/60)+':'+pad(mins%60); }
+function longSpan(mins){
+  var h=Math.floor(mins/60), m=mins%60;
+  if(h>0) return h+' h'+(m?' '+m+' min':'');
+  return m+' min';
+}
+function resolveTime(str){
+  var p=str.split(':'), d=new Date();
+  d.setHours(Number(p[0]),Number(p[1]),0,0);
+  if(d.getTime()>Date.now()+MIN) d.setDate(d.getDate()-1);
+  return d.getTime();
+}
+function newId(){ return 'm'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+
+/* ---------- Estado ---------- */
+var LS_KEY='recordatorio-remedios.v1';
+var meds=null;            /* null = todavía cargando */
+var mode='loading';       /* 'db' | 'local' */
+var col=null, queue=new Map();
+var cards=new Map(), snoozed=new Map(), silenced=new Set();
+var soundOn=false, actx=null, lastBeep=0, wake=null;
+var timeTouched=false, formUser=null, decided=false, gotServer=false, loadTimer=null, toastTimer=null;
+
+function valid(m){
+  return m && typeof m.id==='string' && typeof m.name==='string' &&
+    isFinite(m.intervalHours) && isFinite(m.lastTaken) && isFinite(m.nextDue);
+}
+function clean(m){
+  return {
+    name:m.name, dose:m.dose||'', intervalHours:m.intervalHours,
+    lastTaken:m.lastTaken, nextDue:m.nextDue,
+    history:(m.history||[]).slice(0,10), createdAt:m.createdAt||Date.now()
+  };
+}
+function lsRead(){
+  try{ var a=JSON.parse(localStorage.getItem(LS_KEY)||'[]'); return Array.isArray(a)?a.filter(valid):[]; }
+  catch(e){ return []; }
+}
+function lsWrite(){ try{ localStorage.setItem(LS_KEY,JSON.stringify(meds)); }catch(e){} }
+
+/* ---------- Horario de silencio ---------- */
+var LS_SET='recordatorio-remedios.ajustes.v1';
+var settings={quietOn:false,quietFrom:'23:00',quietTo:'07:00'};
+var setQueue=Promise.resolve();
+function cleanSettings(s){
+  var ok=/^\d{2}:\d{2}$/;
+  return {
+    quietOn:!!(s&&s.quietOn),
+    quietFrom:(s&&ok.test(s.quietFrom))?s.quietFrom:'23:00',
+    quietTo:(s&&ok.test(s.quietTo))?s.quietTo:'07:00'
+  };
+}
+function lsReadSettings(){
+  try{ return cleanSettings(JSON.parse(localStorage.getItem(LS_SET)||'{}')); }
+  catch(e){ return cleanSettings({}); }
+}
+function toMin(s){ var p=s.split(':'); return Number(p[0])*60+Number(p[1]); }
+function isQuiet(ts){
+  if(!settings.quietOn) return false;
+  var d=new Date(ts), m=d.getHours()*60+d.getMinutes();
+  var a=toMin(settings.quietFrom), b=toMin(settings.quietTo);
+  if(a===b) return false;
+  return a<b ? (m>=a&&m<b) : (m>=a||m<b);
+}
+function saveSettings(){
+  if(mode==='db'){
+    var data=cleanSettings(settings);
+    setQueue=setQueue.catch(function(){}).then(function(){ return col.doc('ajustes').set(data); });
+    setQueue.catch(function(){ toast('No se pudo guardar el horario de silencio.','err'); });
+  }else{
+    try{ localStorage.setItem(LS_SET,JSON.stringify(settings)); }catch(e){}
+  }
+}
+function paintQuiet(){
+  if(document.activeElement!==qOn) qOn.checked=settings.quietOn;
+  if(document.activeElement!==qFrom) qFrom.value=settings.quietFrom;
+  if(document.activeElement!==qTo) qTo.value=settings.quietTo;
+}
+function readQuietControls(){
+  settings=cleanSettings({quietOn:qOn.checked,quietFrom:qFrom.value||settings.quietFrom,quietTo:qTo.value||settings.quietTo});
+  saveSettings(); render();
+}
+
+function toast(msg,kind){
+  var t=$('#toast');
+  setText($('#toastMsg'),msg);
+  t.dataset.kind=kind||'';
+  t.hidden=false;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(function(){ t.hidden=true; },4200);
+}
+
+/* ---------- Guardado ---------- */
+async function persist(m){
+  if(mode==='db'){
+    var prev=queue.get(m.id)||Promise.resolve();
+    var p=prev.catch(function(){}).then(function(){ return col.doc(m.id).set(clean(m)); });
+    queue.set(m.id,p);
+    try{ await p; }
+    catch(e){ toast('No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.','err'); }
+  }else{
+    var i=meds.findIndex(function(x){return x.id===m.id});
+    if(i>=0) meds[i]=m; else meds.push(m);
+    lsWrite(); render();
+  }
+}
+async function removeMed(m){
+  silenced.delete(m.id); snoozed.delete(m.id);
+  if(mode==='db'){
+    try{ await col.doc(m.id).delete(); }
+    catch(e){ toast('No se pudo eliminar. Inténtalo de nuevo.','err'); }
+  }else{
+    meds=meds.filter(function(x){return x.id!==m.id}); lsWrite(); render();
+  }
+}
+
+async function initDb(){
+  try{
+    if(!window.claude||!window.claude.use) return null;
+    var r=await Promise.all([window.claude.use('db'),window.claude.use('user')]);
+    if(!r[0]||!r[1]) return null;
+    var uid=await r[1].id();
+    if(!uid) return null;
+    return {db:r[0],uid:uid};
+  }catch(e){ return null; }
+}
+function goLocal(){
+  if(decided) return;
+  decided=true; mode='local';
+  meds=lsRead();
+  settings=lsReadSettings();
+  setText(storeNote,'Tus remedios se guardan solo en este navegador. Si borras los datos del sitio, se pierden. La alarma suena mientras esta pantalla esté abierta.');
+  render();
+}
+function goDb(r){
+  decided=true; mode='db';
+  col=r.db.collection('data/users/'+r.uid);
+  setText(storeNote,'Tus remedios se guardan en tu cuenta. La alarma suena mientras esta pantalla esté abierta, así que déjala abierta y con el volumen subido.');
+  loadTimer=setTimeout(function(){
+    if(!gotServer){ setText(loadNote,'Todavía no se pueden leer tus remedios. Revisa tu conexión; seguimos intentando.'); loadNote.hidden=false; }
+  },10000);
+  col.onSnapshot(function(snap){
+    if(!snap.metadata.fromCache){ gotServer=true; clearTimeout(loadTimer); loadNote.hidden=true; }
+    var found=null;
+    meds=snap.docs.filter(function(d){
+      if(d.id==='ajustes'){ found=d.data(); return false; }
+      return true;
+    }).map(function(d){ return Object.assign({},d.data()||{},{id:d.id}); }).filter(valid);
+    if(found) settings=cleanSettings(found);
+    render();
+  },function(){
+    clearTimeout(loadTimer);
+    if(meds===null) meds=[];
+    setText(loadNote,'Se perdió la conexión con tus remedios. Recarga la página para reintentar.');
+    loadNote.hidden=false;
+    render();
+  });
+}
+initDb().then(function(r){ if(decided) return; if(r) goDb(r); else goLocal(); });
+setTimeout(goLocal,8000);
+
+/* ---------- Tarjetas ---------- */
+function makeCard(m){
+  var el=document.createElement('article');
+  el.className='card med';
+  el.dataset.id=m.id;
+  var k=m.id.replace(/[^\w.-]/g,'_');
+  el.innerHTML=
+  '<div class="med-head">'+
+    '<div class="ring" aria-hidden="true"><svg viewBox="0 0 64 64" width="64" height="64">'+
+      '<circle class="ring-track" cx="32" cy="32" r="27"/>'+
+      '<circle class="ring-bar" cx="32" cy="32" r="27" transform="rotate(-90 32 32)"/></svg>'+
+      '<span class="ring-t"></span></div>'+
+    '<div class="med-main"><h3 class="med-name"></h3><p class="med-meta"><span class="dose"></span><span class="every"></span></p></div>'+
+    '<span class="pill"></span>'+
+  '</div>'+
+  '<dl class="times">'+
+    '<div><dt>Última toma</dt><dd class="last"></dd></div>'+
+    '<div><dt>Próxima toma</dt><dd class="next"></dd></div>'+
+  '</dl>'+
+  '<p class="remaining"></p>'+
+  '<div class="actions">'+
+    '<button type="button" class="btn take"></button>'+
+    '<button type="button" class="btn ghost snooze">Posponer 10 min</button>'+
+  '</div>'+
+  '<details class="more"><summary>Historial y ajustes</summary><div class="more-body">'+
+    '<div><h4>Últimas tomas</h4><ul class="hist"></ul></div>'+
+    '<div class="fix2">'+
+      '<div class="field"><label for="ev-'+k+'">Cada cuántas horas</label><input id="ev-'+k+'" class="fixEvery" type="number" inputmode="decimal" min="0.5" max="168" step="0.5"></div>'+
+      '<div class="field"><label for="tm-'+k+'">Hora de la última toma</label><input id="tm-'+k+'" class="fixTime" type="time"></div>'+
+    '</div>'+
+    '<p class="err fixErr" role="alert" hidden></p>'+
+    '<div class="actions"><button type="button" class="btn ghost saveFix">Guardar cambios</button><button type="button" class="btn danger del">Eliminar</button></div>'+
+  '</div></details>';
+  var bar=el.querySelector('.ring-bar');
+  bar.style.strokeDasharray=String(RING_C);
+  return el;
+}
+
+var PILL={ok:'Al día',soon:'Pronto',due:'Toca ahora',snoozed:'Pospuesto'};
+function patchCard(el,m,now){
+  var q=function(s){return el.querySelector(s)};
+  var iv=m.intervalHours*HOUR;
+  var due=now>=m.nextDue;
+  var snz=(snoozed.get(m.id)||0)>now;
+  var rem=m.nextDue-now;
+  var soon=!due && rem<=Math.min(30*MIN,iv*0.15);
+  var state=due?(snz?'snoozed':'due'):(soon?'soon':'ok');
+  if(el.dataset.state!==state) el.dataset.state=state;
+
+  setText(q('.med-name'),m.name);
+  var dose=q('.dose'); setText(dose,m.dose||''); dose.hidden=!m.dose;
+  setText(q('.every'),'cada '+fmtH(m.intervalHours));
+  setText(q('.last'),fmtDT(m.lastTaken));
+  setText(q('.next'),fmtDT(m.nextDue));
+  setText(q('.pill'),PILL[state]);
+
+  var prog=due?1:Math.max(0,Math.min(1,(now-m.lastTaken)/iv));
+  var off=String(RING_C*(1-prog));
+  var bar=q('.ring-bar'); if(bar.style.strokeDashoffset!==off) bar.style.strokeDashoffset=off;
+
+  var lateMin=Math.floor((now-m.nextDue)/MIN);
+  var remMin=Math.ceil(rem/MIN);
+  setText(q('.ring-t'),due?('+'+fmtHM(Math.max(0,lateMin))):fmtHM(Math.max(0,remMin)));
+  if(due){
+    setText(q('.remaining'),lateMin<1?'Toca tomarlo ahora.':'Atrasado '+longSpan(lateMin)+'.');
+  }else{
+    setText(q('.remaining'),'Faltan '+longSpan(remMin)+' para la próxima toma.');
+  }
+
+  var take=q('.take');
+  setText(take,due?'Ya lo tomé':'Registrar toma ahora');
+  take.classList.toggle('primary',due);
+  take.classList.toggle('ghost',!due);
+  q('.snooze').hidden=!(due&&!snz);
+
+  var hkey=JSON.stringify(m.history||[]);
+  if(el._hkey!==hkey){
+    el._hkey=hkey;
+    var ul=q('.hist'); ul.textContent='';
+    (m.history||[]).slice(0,5).forEach(function(ts){
+      var li=document.createElement('li'); li.textContent=fmtDT(ts); ul.appendChild(li);
+    });
+  }
+}
+
+function render(){
+  var arr=meds||[];
+  var sorted=arr.slice().sort(function(a,b){return a.nextDue-b.nextDue});
+  cards.forEach(function(el,id){
+    if(!arr.some(function(m){return m.id===id})){ el.remove(); cards.delete(id); }
+  });
+  var now=Date.now();
+  sorted.forEach(function(m,i){
+    var el=cards.get(m.id);
+    if(!el){ el=makeCard(m); cards.set(m.id,el); }
+    if(listEl.children[i]!==el && !el.contains(document.activeElement)){
+      listEl.insertBefore(el,listEl.children[i]||null);
+    }
+    patchCard(el,m,now);
+  });
+  var has=arr.length>0;
+  emptyEl.hidden=has;
+  addToggle.hidden=!has;
+  syncForm();
+  hintEl.hidden=!(has&&!soundOn);
+  paintQuiet();
+  if(window.onMedsRendered){ try{ window.onMedsRendered(meds,settings); }catch(e){} }
+  tick();
+}
+
+/* ---------- Formulario ---------- */
+function formShouldShow(){
+  if(formUser!==null) return formUser;
+  return !(meds&&meds.length>0);
+}
+function syncForm(){
+  var should=formShouldShow();
+  formEl.hidden=!(should||formEl.contains(document.activeElement));
+  setText(addToggle,should?'Cerrar formulario':'Agregar remedio');
+}
+function resetTimeField(){ timeTouched=false; fTime.value=hm(new Date()); }
+resetTimeField();
+
+addToggle.addEventListener('click',function(){
+  formUser=!formShouldShow();
+  syncForm();
+  if(formUser){ resetTimeField(); formEl.scrollIntoView({block:'nearest'}); fName.focus(); }
+});
+fTime.addEventListener('input',function(){ timeTouched=true; });
+formEl.querySelector('.chips').addEventListener('click',function(ev){
+  var b=ev.target.closest('button'); if(!b) return;
+  fEvery.value=b.dataset.h;
+});
+formEl.addEventListener('submit',function(ev){
+  ev.preventDefault();
+  formErr.hidden=true;
+  var fail=function(t){ setText(formErr,t); formErr.hidden=false; };
+  if(meds===null||mode==='loading'){ fail('Todavía estamos cargando. Inténtalo de nuevo en unos segundos.'); return; }
+  var name=fName.value.trim();
+  var every=parseFloat(String(fEvery.value).replace(',','.'));
+  if(!name){ fail('Escribe el nombre del remedio.'); fName.focus(); return; }
+  if(!(every>=0.5&&every<=168)){ fail('Escribe un intervalo entre 0,5 y 168 horas.'); fEvery.focus(); return; }
+  var last;
+  if(timeTouched){
+    if(!fTime.value){ fail('Elige la hora de la última toma.'); fTime.focus(); return; }
+    last=resolveTime(fTime.value);
+  }else{ last=Date.now(); }
+  var m={
+    id:newId(), name:name, dose:fDose.value.trim(), intervalHours:every,
+    lastTaken:last, nextDue:last+every*HOUR, history:[last], createdAt:Date.now()
+  };
+  persist(m);
+  toast('Listo. Próxima toma de '+name+': '+fmtDT(m.nextDue)+'.');
+  fName.value=''; fDose.value=''; fEvery.value='8'; resetTimeField();
+  formUser=false; syncForm();
+});
+
+/* ---------- Acciones de cada remedio ---------- */
+function takeDose(m){
+  var now=Date.now();
+  var n=Object.assign({},m,{
+    lastTaken:now, nextDue:now+m.intervalHours*HOUR,
+    history:[now].concat(m.history||[]).slice(0,10)
+  });
+  silenced.add(m.id); snoozed.delete(m.id);
+  persist(n);
+  toast('Anotado a las '+hm(new Date(now))+'. Próxima toma: '+fmtDT(n.nextDue)+'.');
+}
+function snooze(m){
+  snoozed.set(m.id,Date.now()+SNOOZE_MS);
+  silenced.delete(m.id);
+  toast('Pospuesto 10 minutos. Volverá a sonar a las '+hm(new Date(Date.now()+SNOOZE_MS))+'.');
+  tick();
+}
+function saveFix(m,card){
+  var err=card.querySelector('.fixErr'); err.hidden=true;
+  var show=function(t){ setText(err,t); err.hidden=false; };
+  var every=parseFloat(String(card.querySelector('.fixEvery').value).replace(',','.'));
+  var tv=card.querySelector('.fixTime').value;
+  if(!(every>=0.5&&every<=168)){ show('Escribe un intervalo entre 0,5 y 168 horas.'); return; }
+  if(!tv){ show('Elige la hora de la última toma.'); return; }
+  var last=m.lastTaken, hist=(m.history||[]).slice();
+  if(tv!==hm(new Date(m.lastTaken))){
+    last=resolveTime(tv);
+    if(hist.length) hist[0]=last; else hist.unshift(last);
+  }
+  var n=Object.assign({},m,{intervalHours:every,lastTaken:last,nextDue:last+every*HOUR,history:hist});
+  silenced.add(m.id); snoozed.delete(m.id);
+  persist(n);
+  toast('Cambios guardados. Próxima toma: '+fmtDT(n.nextDue)+'.');
+}
+function delClick(m,btn){
+  if(btn.dataset.armed==='1'){ removeMed(m); return; }
+  btn.dataset.armed='1';
+  setText(btn,'Toca otra vez para eliminar');
+  setTimeout(function(){ btn.dataset.armed=''; setText(btn,'Eliminar'); },4000);
+}
+listEl.addEventListener('click',function(ev){
+  var btn=ev.target.closest('button'); if(!btn) return;
+  var card=btn.closest('.med'); if(!card) return;
+  var m=(meds||[]).find(function(x){return x.id===card.dataset.id}); if(!m) return;
+  if(btn.classList.contains('take')) takeDose(m);
+  else if(btn.classList.contains('snooze')) snooze(m);
+  else if(btn.classList.contains('saveFix')) saveFix(m,card);
+  else if(btn.classList.contains('del')) delClick(m,btn);
+});
+listEl.addEventListener('toggle',function(ev){
+  var d=ev.target;
+  if(!d.classList||!d.classList.contains('more')||!d.open) return;
+  var card=d.closest('.med');
+  var m=(meds||[]).find(function(x){return x.id===card.dataset.id}); if(!m) return;
+  card.querySelector('.fixEvery').value=String(m.intervalHours);
+  card.querySelector('.fixTime').value=hm(new Date(m.lastTaken));
+},true);
+
+/* ---------- Sonido, vibración y pantalla encendida ---------- */
+function beep(){
+  if(!actx) return;
+  var t=actx.currentTime;
+  [0,0.3,0.6].forEach(function(o){
+    var osc=actx.createOscillator(), g=actx.createGain();
+    osc.type='sine'; osc.frequency.value=988;
+    g.gain.setValueAtTime(0.0001,t+o);
+    g.gain.exponentialRampToValueAtTime(0.4,t+o+0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+o+0.22);
+    osc.connect(g); g.connect(actx.destination);
+    osc.start(t+o); osc.stop(t+o+0.24);
+  });
+}
+function vibrate(){ try{ if(navigator.vibrate) navigator.vibrate([300,150,300]); }catch(e){} }
+async function requestWake(){
+  try{
+    if(navigator.wakeLock && document.visibilityState==='visible' && !wake){
+      wake=await navigator.wakeLock.request('screen');
+      wake.addEventListener('release',function(){ wake=null; });
+    }
+  }catch(e){ wake=null; }
+}
+function paintSound(){
+  soundBtn.setAttribute('aria-pressed',soundOn?'true':'false');
+  setText(soundBtn,soundOn?'Sonido activado':'Sonido apagado');
+  hintEl.hidden=!((meds&&meds.length>0)&&!soundOn);
+}
+function setSound(on){
+  if(on){
+    try{
+      actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+      if(actx.resume) actx.resume();
+      soundOn=true; lastBeep=Date.now(); beep(); requestWake();
+    }catch(e){
+      soundOn=false; toast('Este navegador no permite reproducir sonido en esta pantalla.','err');
+    }
+  }else{ soundOn=false; }
+  paintSound(); tick();
+}
+soundBtn.addEventListener('click',function(){ setSound(!soundOn); });
+hintBtn.addEventListener('click',function(){ setSound(true); });
+alertBtn.addEventListener('click',function(){
+  if(!soundOn){ setSound(true); return; }
+  var now=Date.now();
+  (meds||[]).forEach(function(m){ if(now>=m.nextDue) silenced.add(m.id); });
+  tick();
+});
+document.addEventListener('visibilitychange',function(){
+  if(document.visibilityState==='visible'){ if(soundOn) requestWake(); tick(); }
+});
+
+/* ---------- Reloj y alarma ---------- */
+function updateBanner(ringing,loud,quiet){
+  if(!ringing.length){ alertEl.hidden=true; return; }
+  alertEl.hidden=false;
+  var sub, tail=quiet?' Horario de silencio: sin sonido hasta las '+settings.quietTo+'.':'';
+  if(ringing.length===1){
+    var m=ringing[0];
+    setText(alertTitle,'Es hora de tomar '+m.name);
+    sub=(m.dose?m.dose+' · ':'')+'Estaba programado a las '+hm(new Date(m.nextDue))+'.'+tail;
+  }else{
+    setText(alertTitle,'Es hora de tomar '+ringing.length+' remedios');
+    sub=ringing.map(function(x){return x.name}).join(', ')+'.'+tail;
+  }
+  setText(alertSub,sub);
+  setText(alertBtn,soundOn?(quiet?'En silencio':(loud?'Silenciar':'Silenciado')):'Activar sonido');
+  alertBtn.disabled=soundOn&&(quiet||!loud);
+}
+function tick(){
+  var now=Date.now(), d=new Date(now);
+  setText(clockEl,hm(d)+':'+pad(d.getSeconds()));
+  setText(dateEl,d.toLocaleDateString('es-CL',{weekday:'long',day:'numeric',month:'long'}));
+  var arr=meds||[];
+  silenced.forEach(function(id){
+    var m=arr.find(function(x){return x.id===id});
+    if(!m||now<m.nextDue) silenced.delete(id);
+  });
+  snoozed.forEach(function(until,id){ if(until<=now) snoozed.delete(id); });
+  arr.forEach(function(m){ var el=cards.get(m.id); if(el) patchCard(el,m,now); });
+  var ringing=arr.filter(function(m){ return now>=m.nextDue && (snoozed.get(m.id)||0)<=now; });
+  var quiet=isQuiet(now);
+  var loud=!quiet&&ringing.some(function(m){ return !silenced.has(m.id); });
+  updateBanner(ringing,loud,quiet);
+  if(quiet){
+    setText(quietNote,'Horario de silencio activo hasta las '+settings.quietTo+'. No sonará ninguna alarma.');
+    quietNote.hidden=false;
+  }else{ quietNote.hidden=true; }
+  if(soundOn&&loud&&now-lastBeep>=3500){ lastBeep=now; beep(); vibrate(); }
+  if(!timeTouched&&document.activeElement!==fTime){
+    var v=hm(d); if(fTime.value!==v) fTime.value=v;
+  }
+}
+qOn.addEventListener('change',readQuietControls);
+qFrom.addEventListener('change',readQuietControls);
+qTo.addEventListener('change',readQuietControls);
+setInterval(tick,1000);
+paintSound();
+render();
+})();
+</script>
+
+</html>
